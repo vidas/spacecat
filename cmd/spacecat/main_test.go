@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tstest/integration/testcontrol"
 
 	"github.com/aifoundry-org/spacecat"
 	"github.com/aifoundry-org/spacecat/client"
@@ -135,5 +139,42 @@ func TestTailnetIdentity(t *testing.T) {
 		if v, err := tailnetViewer(ctx, srv, who); err == nil {
 			t.Errorf("%s was let in as %+v", name, v)
 		}
+	}
+}
+
+// On the tailnet the service is the node -node names; without it,
+// spacecat-<host>.
+func TestTailnetNodeName(t *testing.T) {
+	netns.SetEnabled(false) // as tsnet's own tests: no sockets bound to an interface
+	t.Cleanup(func() { netns.SetEnabled(true) })
+	control := &testcontrol.Server{MagicDNSDomain: "tail.test"}
+	control.HTTPTestServer = httptest.NewServer(control)
+	t.Cleanup(control.HTTPTestServer.Close)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, _ = strings.Cut(host, ".")
+	for node, want := range map[string]string{"spacecat-vidas": "spacecat-vidas", "": "spacecat-" + host} {
+		dir := t.TempDir()
+		ctx, stop := context.WithCancel(context.Background())
+		svc, err := start(ctx, config{dir: dir, socket: filepath.Join(dir, "s.sock"), tailnet: true, node: node, controlURL: control.HTTPTestServer.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tick := time.NewTicker(10 * time.Millisecond)
+		for found := false; !found; {
+			select {
+			case <-tick.C:
+			case <-time.After(30 * time.Second):
+				t.Fatalf("-node %q: no node %q reached control", node, want)
+			}
+			for _, n := range control.AllNodes() {
+				found = found || n.Hostinfo.Hostname() == want
+			}
+		}
+		tick.Stop()
+		stop()
+		svc.wait()
 	}
 }
