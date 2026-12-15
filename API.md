@@ -99,7 +99,7 @@ the conversation behind the page), `handed` (and that conversation was asked).
 | Route | Needs | Does |
 |---|---|---|
 | `GET /api/artifacts` | | Pages of the caller and pages shared with them. `?conversation=ID,ID` keeps the caller's pages published by those conversations |
-| `POST /api/artifacts` | owner or edit | Publish. `owner`, `slug`, `title`, `description`, `message`, `conversation_id`, `files` (path → base64 bytes; none opens a "working on it" page), `replace`, `draft`, `base`. Answers the page |
+| `POST /api/artifacts` | owner or edit | Publish. `owner`, `slug`, `title`, `description`, `message`, `conversation_id`, `files` (path → base64 bytes; none opens a "working on it" page), `replace`, `draft`, `base`. A `title` or `description` left out is taken from the page on its first version (its `<title>` or first heading; its `<meta name="description">` or first paragraph) and kept on later ones. Answers the page |
 | `GET /api/a/{owner}/{slug}` | view | The page |
 | `PATCH /api/a/{owner}/{slug}` | edit; owner for `access` | `title`, `description`, `access` |
 | `DELETE /api/a/{owner}/{slug}` | owner | Delete it with its history |
