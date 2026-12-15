@@ -121,6 +121,19 @@ func TestAccess(t *testing.T) {
 	}
 }
 
+// Restoring a version brings back its title and description with its files.
+func TestRestoreBringsBackTitleAndDescription(t *testing.T) {
+	w := newWorld(t)
+	w.publish("ann", publishRequest{Slug: "doc", Title: "One", Description: "the first", Files: onePage("<p>one</p>")})
+	w.publish("ann", publishRequest{Slug: "doc", Title: "Two", Description: "the second", Files: onePage("<p>two</p>")})
+	w.call("ann", "POST", "/api/a/ann/doc/restore", map[string]int64{"version": 1}, nil)
+	var a artifactJSON
+	w.call("ann", "GET", "/api/a/ann/doc", nil, &a)
+	if a.Title != "One" || a.Description != "the first" {
+		t.Fatalf("after restoring version 1: %q, %q", a.Title, a.Description)
+	}
+}
+
 func TestVersionsAndConflict(t *testing.T) {
 	w := newWorld(t)
 	w.publish("ann", publishRequest{Slug: "doc", Files: onePage("<p>one</p>")})

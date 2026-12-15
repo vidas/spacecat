@@ -886,7 +886,13 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		commit, err := s.store.repo(a).repropose(ctx, latest.Commit, old.Commit, v, fmt.Sprintf("Restored version %d", old.Number))
+		repo := s.store.repo(a)
+		m, err := repo.meta(ctx, old.Commit)
+		if err != nil {
+			return err
+		}
+		a.Title, a.Description = m.Title, m.Description
+		commit, err := repo.repropose(ctx, latest.Commit, old.Commit, v, fmt.Sprintf("Restored version %d", old.Number))
 		if err != nil {
 			return err
 		}

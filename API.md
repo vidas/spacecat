@@ -112,7 +112,7 @@ the conversation behind the page), `handed` (and that conversation was asked).
 | Route | Needs | Does |
 |---|---|---|
 | `GET /api/a/{owner}/{slug}/versions` | view | Versions, newest first |
-| `POST /api/a/{owner}/{slug}/restore` | edit | `version`: publish it again as the newest |
+| `POST /api/a/{owner}/{slug}/restore` | edit | `version`: publish it again as the newest, with its title and description |
 | `GET /api/a/{owner}/{slug}/files/{path...}` | view; edit for a draft | A source file as stored. `?version=N` or `draft`; reading it counts as having read that version |
 | `POST /api/a/{owner}/{slug}/draft/publish` | edit, a person | Make the draft the newest version |
 | `DELETE /api/a/{owner}/{slug}/draft` | edit | Discard the draft |
