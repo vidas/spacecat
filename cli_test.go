@@ -368,6 +368,29 @@ func TestCLIWorkingAndLink(t *testing.T) {
 	has(t, out, "https://share.test/link?code=", "@"+s.me)
 }
 
+// A page takes its title and description from itself when first published;
+// later versions keep them unless publish is given new ones.
+func TestCLIPublishKeepsTitleAndDescription(t *testing.T) {
+	s := newSock(t)
+	page := func(title, desc string) string {
+		return s.file("plan.html", `<meta name="description" content="`+desc+`"><title>`+title+`</title><p>x</p>`)
+	}
+	shows := func(title, desc string) {
+		t.Helper()
+		var a struct{ Title, Description string }
+		s.call(s.me, "GET", "/api/a/"+s.me+"/plan", nil, &a)
+		if a.Title != title || a.Description != desc {
+			t.Fatalf("page shows %q, %q; want %q, %q", a.Title, a.Description, title, desc)
+		}
+	}
+	s.ok("publish", page("The plan", "What the plan is."))
+	shows("The plan", "What the plan is.")
+	s.ok("publish", page("Retitled", "Redescribed."))
+	shows("The plan", "What the plan is.")
+	s.ok("publish", page("Third", "Third."), "-title", "New plan", "-description", "What changed.")
+	shows("New plan", "What changed.")
+}
+
 // Main is the command as a process runs it: the host's socket, exit codes.
 func TestMain(t *testing.T) {
 	s := newSock(t)

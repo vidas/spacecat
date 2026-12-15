@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,22 +118,6 @@ func page(ref, me string) (string, error) {
 	return "/api/a/" + url.PathEscape(owner) + "/" + url.PathEscape(slug), nil
 }
 
-var (
-	htmlTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-	mdTitle   = regexp.MustCompile(`(?m)^#\s+(.+)$`)
-)
-
-func titleOf(name string, data []byte) string {
-	re := htmlTitle
-	if filepath.Ext(name) == ".md" {
-		re = mdTitle
-	}
-	if m := re.FindSubmatch(data); m != nil {
-		return strings.TrimSpace(string(m[1]))
-	}
-	return ""
-}
-
 func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, stdin io.Reader, stdout, stderr io.Writer) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -208,8 +191,8 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 	case "publish":
 		req := publishRequest{ConversationID: os.Getenv("SHELLEY_CONVERSATION_ID"), Files: map[string][]byte{}}
 		fl.StringVar(&req.Slug, "slug", "", "short name in the address (default: from the file name)")
-		fl.StringVar(&req.Title, "title", "", "title (default: the page's own)")
-		fl.StringVar(&req.Description, "description", "", "one line on what this is")
+		fl.StringVar(&req.Title, "title", "", "title (default: kept; a new page takes its own)")
+		fl.StringVar(&req.Description, "description", "", "one line on what this is (default: kept; a new page takes its own)")
 		fl.StringVar(&req.Message, "m", "", "what changed in this version")
 		fl.BoolVar(&req.Replace, "replace", false, "overwrite a version you have not read")
 		fl.StringVar(&req.Base, "base", "", "the site the page was cut from, e.g. https://example.com: links starting with / are pointed there")
@@ -245,9 +228,6 @@ func runCLI(ctx context.Context, c *client.Client, cmd string, args []string, st
 		}
 		if req.Slug == "" {
 			req.Slug = client.Slugify(strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)))
-		}
-		if req.Title == "" {
-			req.Title = titleOf(first, req.Files[first])
 		}
 		var a artifactJSON
 		if err := c.Do(ctx, "POST", "/api/artifacts", req, &a); err != nil {

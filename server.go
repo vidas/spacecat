@@ -1,6 +1,7 @@
 package spacecat
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -15,6 +16,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -513,10 +515,23 @@ type publishRequest struct {
 const maxPublish = 64 << 20
 
 var (
+	htmlTitle       = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	mdTitle         = regexp.MustCompile(`(?m)^#\s+(.+)$`)
 	metaDescription = regexp.MustCompile(`(?i)<meta\s+name=["']description["']\s+content="([^"]*)"`)
 	firstParagraph  = regexp.MustCompile(`(?is)<p[\s>][^<]*(?:<[^/p][^>]*>[^<]*|</[^p][^>]*>[^<]*)*`)
 	tagRE           = regexp.MustCompile(`<[^>]*>`)
 )
+
+func titleOf(name string, data []byte) string {
+	re := htmlTitle
+	if filepath.Ext(name) == ".md" {
+		re = mdTitle
+	}
+	if m := re.FindSubmatch(data); m != nil {
+		return strings.TrimSpace(string(m[1]))
+	}
+	return ""
+}
 
 // describePage is the description of a page that came with none: its meta
 // description, or the start of its first paragraph.
@@ -558,9 +573,6 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	given := req.Description
-	if given == "" && len(req.Files) > 0 {
-		req.Description = describePage(req.Files[entry(slices.Collect(maps.Keys(req.Files)))])
-	}
 	ctx := r.Context()
 	var a sharedb.Artifact
 	var created bool
@@ -572,12 +584,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 			if req.Owner != v.Name {
 				return errNotFound
 			}
-			if req.Title == "" {
-				req.Title = req.Slug
-			}
 			created = true
 			a, err = q.CreateArtifact(ctx, sharedb.CreateArtifactParams{
-				Owner: req.Owner, Slug: req.Slug, Title: req.Title, Description: req.Description, ConversationID: req.ConversationID,
+				Owner: req.Owner, Slug: req.Slug, Title: cmp.Or(req.Title, req.Slug), Description: req.Description, ConversationID: req.ConversationID,
 			})
 			if err != nil {
 				return err
@@ -612,14 +621,27 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) error {
 			}
 			return nil
 		}
-		if req.Draft {
-			return s.proposeDraft(ctx, a, v, req)
-		}
-		repo := s.store.repo(a)
 		latest, err := s.latest(ctx, a)
 		if err != nil {
 			return err
 		}
+		// A page takes its title and description from itself on its first
+		// version; later ones keep them unless the request gives new ones.
+		if latest.Number == 0 {
+			first := entry(slices.Collect(maps.Keys(req.Files)))
+			if t := titleOf(first, req.Files[first]); req.Title == "" && t != "" {
+				a.Title = t
+			}
+			if req.Description == "" {
+				a.Description = describePage(req.Files[first])
+			}
+		} else if given == "" {
+			given = a.Description
+		}
+		if req.Draft {
+			return s.proposeDraft(ctx, a, v, req)
+		}
+		repo := s.store.repo(a)
 		if !req.Replace {
 			if err := hasRead(ctx, q, a, v, latest); err != nil {
 				return err
