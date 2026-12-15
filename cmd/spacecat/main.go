@@ -36,6 +36,8 @@ func (d *devFlags) Set(v string) error { *d = append(*d, v); return nil }
 type config struct {
 	dir, socket, baseURL string
 	tailnet              bool
+	node                 string   // tailnet node name; empty: spacecat-<host>
+	controlURL           string   // tailnet coordination server; empty: Tailscale's (tests set it)
 	dev                  []string // ADDR=USER
 }
 
@@ -48,6 +50,7 @@ func main() {
 	fs.StringVar(&cfg.dir, "dir", "", "state directory (required)")
 	fs.StringVar(&cfg.socket, "socket", client.DefaultSocket, "Unix socket the agents of this host talk to")
 	fs.BoolVar(&cfg.tailnet, "tailnet", false, "serve browsers on the tailnet, as node spacecat-<host>")
+	fs.StringVar(&cfg.node, "node", "", "the tailnet node's name instead of spacecat-<host>")
 	fs.StringVar(&cfg.baseURL, "base-url", "", "address browsers use, when not on the tailnet")
 	fs.Var((*devFlags)(&cfg.dev), "dev", "ADDR=USER: serve browsers on ADDR without TLS, every request acting as USER (testing only; repeatable)")
 	fs.Parse(os.Args[2:])
@@ -131,7 +134,7 @@ func start(ctx context.Context, cfg config) (_ *service, err error) {
 	}
 
 	if cfg.tailnet {
-		go func() { errc <- serveTailnet(ctx, filepath.Join(cfg.dir, "tsnet"), srv, &base) }()
+		go func() { errc <- serveTailnet(ctx, cfg, srv, &base) }()
 	}
 	svc.wait = func() error {
 		defer closeAll()
@@ -156,18 +159,22 @@ func tailnetViewer(ctx context.Context, srv *spacecat.Server, who *apitype.WhoIs
 
 // serveTailnet runs the browsers' door: a tsnet node, with every request
 // attributed to the tailnet user the connection comes from.
-func serveTailnet(ctx context.Context, dir string, srv *spacecat.Server, base *atomic.Pointer[string]) error {
+func serveTailnet(ctx context.Context, cfg config, srv *spacecat.Server, base *atomic.Pointer[string]) error {
 	// The node must be logged in by a person, once; an auth key in the
 	// environment would join it to whatever tailnet the key is for.
 	for _, k := range []string{"TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN", "TS_AUDIENCE"} {
 		os.Unsetenv(k)
 	}
-	host, err := os.Hostname()
-	if err != nil {
-		return err
+	node := cfg.node
+	if node == "" {
+		host, err := os.Hostname()
+		if err != nil {
+			return err
+		}
+		host, _, _ = strings.Cut(host, ".")
+		node = "spacecat-" + host
 	}
-	host, _, _ = strings.Cut(host, ".")
-	ts := &tsnet.Server{Dir: dir, Hostname: "spacecat-" + host, Logf: func(string, ...any) {}, UserLogf: log.Printf}
+	ts := &tsnet.Server{Dir: filepath.Join(cfg.dir, "tsnet"), Hostname: node, ControlURL: cfg.controlURL, Logf: func(string, ...any) {}, UserLogf: log.Printf}
 	defer ts.Close()
 	lc, err := ts.LocalClient()
 	if err != nil {
